@@ -10,6 +10,9 @@ public class DoctorLocationConfiguration : IEntityTypeConfiguration<DoctorLocati
     {
         builder.HasKey(dl => dl.Id);
 
+        builder.HasIndex(dl => new { dl.DoctorId, dl.LocationId })
+            .IsUnique();
+
         builder.HasOne(dl => dl.DoctorProfile)
             .WithMany(d => d.DoctorLocations)
             .HasForeignKey(dl => dl.DoctorId)

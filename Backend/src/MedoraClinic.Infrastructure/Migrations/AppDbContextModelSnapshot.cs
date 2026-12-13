@@ -128,9 +128,10 @@ namespace MedoraClinic.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DoctorId");
-
                     b.HasIndex("LocationId");
+
+                    b.HasIndex("DoctorId", "LocationId")
+                        .IsUnique();
 
                     b.ToTable("DoctorLocations");
                 });
