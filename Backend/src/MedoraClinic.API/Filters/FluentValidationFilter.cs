@@ -36,6 +36,7 @@ public sealed class FluentValidationFilter : IAsyncActionFilter
                 .ToArray();
 
             var response = ApiResponse<object>.Failure("البيانات المرسلة غير صحيحة.",errors,StatusCodes.Status400BadRequest);
+            response.TraceId = context.HttpContext.TraceIdentifier;
 
             context.Result = new ObjectResult(response)
             {

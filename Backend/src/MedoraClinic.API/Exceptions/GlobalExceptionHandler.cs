@@ -12,17 +12,30 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
         _logger = logger;
     }
 
-    public async ValueTask<bool> TryHandleAsync(HttpContext httpContext,Exception exception,CancellationToken cancellationToken)
+    public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
         if (httpContext.Response.HasStarted)
             return false;
 
+        // For CancellationToken
+        if (exception is OperationCanceledException && httpContext.RequestAborted.IsCancellationRequested)
+        {
+            _logger.LogInformation(
+                "Request for {Path} was cancelled by the client.",
+                httpContext.Request.Path);
+
+            httpContext.Response.StatusCode = 499;
+            return true;
+        }
+
         var (statusCode, message) = exception switch
         {
+            ForbiddenException => (StatusCodes.Status403Forbidden, exception.Message),
             NotFoundException => (StatusCodes.Status404NotFound, exception.Message),
             BadRequestException => (StatusCodes.Status400BadRequest, exception.Message),
             ConflictException => (StatusCodes.Status409Conflict, exception.Message),
             UnauthorizedException => (StatusCodes.Status401Unauthorized, exception.Message),
+            OperationCanceledException => (StatusCodes.Status504GatewayTimeout, "انتهت مهلة تنفيذ الطلب."),
             _ => (StatusCodes.Status500InternalServerError, "حدث خطأ غير متوقع.")
         };
 
@@ -37,6 +50,7 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
         var response = ApiResponse<object>.Failure(
             message,
             statusCode: statusCode);
+        response.TraceId = httpContext.TraceIdentifier;
 
         await httpContext.Response.WriteAsJsonAsync(
             response,
@@ -59,5 +73,9 @@ public sealed class NotFoundException(string message) : Exception(message)
 }
 
 public sealed class UnauthorizedException(string message) : Exception(message)
+{
+}
+
+public sealed class ForbiddenException(string message) : Exception(message)
 {
 }

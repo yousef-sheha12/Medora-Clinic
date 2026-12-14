@@ -14,29 +14,29 @@ namespace MedoraClinic.Infrastructure.Repositories
 
 
 
-        public async Task AddNotificationAsync(Notification notification)
+        public async Task AddNotificationAsync(Notification notification, CancellationToken cancellationToken = default)
         {
-            await context.Notifications.AddAsync(notification);
+            await context.Notifications.AddAsync(notification, cancellationToken);
         }
 
-        public async Task<Appointment?> GetAppointmentForDoctorAsync(int doctorProfileId, int appointmentId) =>
+        public async Task<Appointment?> GetAppointmentForDoctorAsync(int doctorProfileId, int appointmentId, CancellationToken cancellationToken = default) =>
             await context.Appointments
             .Include(a => a.Availability)
-            .FirstOrDefaultAsync(a => a.DoctorId == doctorProfileId && a.Id == appointmentId);
+            .FirstOrDefaultAsync(a => a.DoctorId == doctorProfileId && a.Id == appointmentId, cancellationToken);
 
 
-        public async Task<Appointment?> GetAppointmentForNotificationAsync(int appointmentId) =>
+        public async Task<Appointment?> GetAppointmentForNotificationAsync(int appointmentId, CancellationToken cancellationToken = default) =>
             await context.Appointments
             .Include(a => a.DoctorProfile)!
                 .ThenInclude(a => a!.User)
-            .FirstOrDefaultAsync(a => a.Id == appointmentId);
+            .FirstOrDefaultAsync(a => a.Id == appointmentId, cancellationToken);
 
 
-        public async Task<DoctorProfile?> GetDoctorByUserIdAsync(int userId) =>
-            await context.DoctorProfiles.FirstOrDefaultAsync(a => a.UserId == userId);
+        public async Task<DoctorProfile?> GetDoctorByUserIdAsync(int userId, CancellationToken cancellationToken = default) =>
+            await context.DoctorProfiles.FirstOrDefaultAsync(a => a.UserId == userId, cancellationToken);
 
 
-        public async Task<List<Appointment>> GetScheduleAsync(int doctorProfileId, DateTime? from, DateTime? to, AppointmentStatus? status)
+        public async Task<List<Appointment>> GetScheduleAsync(int doctorProfileId, DateTime? from, DateTime? to, AppointmentStatus? status, CancellationToken cancellationToken = default)
         {
             var query = context.Appointments.AsNoTracking()
             .Include(appointment => appointment.PatientProfile)!
@@ -65,13 +65,13 @@ namespace MedoraClinic.Infrastructure.Repositories
             return await query
             .OrderBy(appointment => appointment.Availability!.Date)
             .ThenBy(appointment => appointment.Availability!.StartTime)
-            .ToListAsync();
-        }          
+            .ToListAsync(cancellationToken);
+        }
 
 
-        public async Task<int> SaveChangesAsync()
+        public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {
-            return await context.SaveChangesAsync();
+            return await context.SaveChangesAsync(cancellationToken);
         }
     }
 }

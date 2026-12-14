@@ -8,6 +8,8 @@
         public T? Data { get; init; }
         public IReadOnlyCollection<string> Errors { get; init; } = Array.Empty<string>();
 
+        public string? TraceId { get; set; }
+
         public static ApiResponse<T> Success(
             T? data = default,
             string message = "تمت العملية بنجاح.",

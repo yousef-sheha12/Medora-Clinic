@@ -13,13 +13,13 @@ namespace MedoraClinic.Application.Services
 
 
 
-        public async Task<ApiResponse<AvailabilityResponse>> CreateAsync(int userId, CreateAvailabilityRequest request)
+        public async Task<ApiResponse<AvailabilityResponse>> CreateAsync(int userId, CreateAvailabilityRequest request, CancellationToken cancellationToken = default)
         {
-            var doctor = await repo.GetDoctorByUserIdAsync(userId);
+            var doctor = await repo.GetDoctorByUserIdAsync(userId, cancellationToken);
             if (doctor is null)
                 return Fail<AvailabilityResponse>("الطبيب غير موجود", 404);
 
-            var validation = await ValidateSlotAsync(doctor.Id, request, excludeId: null);
+            var validation = await ValidateSlotAsync(doctor.Id, request, excludeId: null, cancellationToken);
             if (validation is not null) return validation;
 
             var slot = new Availability
@@ -32,66 +32,66 @@ namespace MedoraClinic.Application.Services
                 IsBooked = false
             };
 
-            await repo.AddAvailabilityAsync(slot);
-            await repo.SaveChangesAsync();
+            await repo.AddAvailabilityAsync(slot, cancellationToken);
+            await repo.SaveChangesAsync(cancellationToken);
 
-            var savedSlot = await repo.GetAvailabilityAsync(doctor.Id, slot.Id);
+            var savedSlot = await repo.GetAvailabilityAsync(doctor.Id, slot.Id, cancellationToken);
 
             return ApiResponse<AvailabilityResponse>.Success(Map(savedSlot!), "تم إنشاء الموعد", 201);
         }
 
-        public async Task<ApiResponse<object>> DeleteAsync(int userId, int availabilityId)
+        public async Task<ApiResponse<object>> DeleteAsync(int userId, int availabilityId, CancellationToken cancellationToken = default)
         {
-            var doctor = await repo.GetDoctorByUserIdAsync(userId);
+            var doctor = await repo.GetDoctorByUserIdAsync(userId, cancellationToken);
             if (doctor is null)
                 return Fail<object>("الطبيب غير موجود", 404);
 
-            var slot = await repo.GetAvailabilityAsync(doctor.Id,availabilityId);
+            var slot = await repo.GetAvailabilityAsync(doctor.Id, availabilityId, cancellationToken);
             if (slot is null)
                 return Fail<object>("هذا الموعد غير موجود", 404);
 
-            if (await repo.AvailabilityWasBookedAsync(doctor.Id,availabilityId))
+            if (await repo.AvailabilityWasBookedAsync(doctor.Id, availabilityId, cancellationToken))
             {
                 return Fail<object>("لا يمكن حذف موعد إتاحة تم حجزه من قبل");
             }
 
             repo.RemoveAvailability(slot);
-            await repo.SaveChangesAsync();
+            await repo.SaveChangesAsync(cancellationToken);
 
             return ApiResponse<object>.Success(message: "تم حذف موعد الإتاحة");
         }
 
-        public async Task<ApiResponse<List<AvailabilityResponse>>> GetMineAsync(int userId, DateTime? from, DateTime? to)
+        public async Task<ApiResponse<List<AvailabilityResponse>>> GetMineAsync(int userId, DateTime? from, DateTime? to, CancellationToken cancellationToken = default)
         {
-            var doctor = await repo.GetDoctorByUserIdAsync(userId);
+            var doctor = await repo.GetDoctorByUserIdAsync(userId, cancellationToken);
             if (doctor is null)
-                return Fail<List<AvailabilityResponse>>("ملف الطبيب غير موجود",404);
+                return Fail<List<AvailabilityResponse>>("ملف الطبيب غير موجود", 404);
 
             if (from.HasValue && to.HasValue && from.Value.Date > to.Value.Date)
             {
                 return Fail<List<AvailabilityResponse>>("تاريخ البداية يجب أن يكون قبل تاريخ النهاية");
             }
 
-            var slots = await repo.GetAvailabilitiesAsync(doctor.Id,from,to);
+            var slots = await repo.GetAvailabilitiesAsync(doctor.Id, from, to, cancellationToken);
 
             var response = slots.Select(Map).ToList();
             return ApiResponse<List<AvailabilityResponse>>.Success(response, "تم جلب مواعيد الإتاحة");
         }
 
-        public async Task<ApiResponse<AvailabilityResponse>> UpdateAsync(int userId, int availabilityId, CreateAvailabilityRequest request)
+        public async Task<ApiResponse<AvailabilityResponse>> UpdateAsync(int userId, int availabilityId, CreateAvailabilityRequest request, CancellationToken cancellationToken = default)
         {
-            var doctor = await repo.GetDoctorByUserIdAsync(userId);
+            var doctor = await repo.GetDoctorByUserIdAsync(userId, cancellationToken);
             if (doctor is null)
                 return Fail<AvailabilityResponse>("الطبيب غير موجود", 404);
 
-            var slot = await repo.GetAvailabilityAsync(doctor.Id, availabilityId);
+            var slot = await repo.GetAvailabilityAsync(doctor.Id, availabilityId, cancellationToken);
             if (slot is null)
                 return Fail<AvailabilityResponse>("هذا الموعد غير موجود", 404);
 
-            if(await repo.AvailabilityWasBookedAsync(doctor.Id,availabilityId))
-                return Fail<AvailabilityResponse>("لا يمكن تعديل موعد إتاحة تم حجزه من قبل");           
+            if (await repo.AvailabilityWasBookedAsync(doctor.Id, availabilityId, cancellationToken))
+                return Fail<AvailabilityResponse>("لا يمكن تعديل موعد إتاحة تم حجزه من قبل");
 
-            var validation = await ValidateSlotAsync(doctor.Id, request, availabilityId);
+            var validation = await ValidateSlotAsync(doctor.Id, request, availabilityId, cancellationToken);
             if (validation is not null) return validation;
 
             slot.Date = request.Date.Date;
@@ -99,15 +99,15 @@ namespace MedoraClinic.Application.Services
             slot.EndTime = request.EndTime;
             slot.LocationId = request.LocationId;
 
-            await repo.SaveChangesAsync();
+            await repo.SaveChangesAsync(cancellationToken);
 
-            var updatedSlot = await repo.GetAvailabilityAsync(doctor.Id,availabilityId);
+            var updatedSlot = await repo.GetAvailabilityAsync(doctor.Id, availabilityId, cancellationToken);
 
-            return ApiResponse<AvailabilityResponse>.Success(Map(updatedSlot!),"تم تحديث موعد الإتاحة");
+            return ApiResponse<AvailabilityResponse>.Success(Map(updatedSlot!), "تم تحديث موعد الإتاحة");
         }
 
 
-        private async Task<ApiResponse<AvailabilityResponse>?> ValidateSlotAsync(int doctorProfileId, CreateAvailabilityRequest request, int? excludeId)
+        private async Task<ApiResponse<AvailabilityResponse>?> ValidateSlotAsync(int doctorProfileId, CreateAvailabilityRequest request, int? excludeId, CancellationToken cancellationToken)
         {
             if (request.Date.Date < DateTime.UtcNow.Date)
                 return Fail<AvailabilityResponse>("لا يمكن إضافة موعد في تاريخ سابق");
@@ -115,12 +115,12 @@ namespace MedoraClinic.Application.Services
             if (request.StartTime >= request.EndTime)
                 return Fail<AvailabilityResponse>("وقت البداية يجب أن يكون قبل وقت النهاية");
 
-            if (!await repo.IsLocationLinkedToDoctorAsync(doctorProfileId, request.LocationId))
+            if (!await repo.IsLocationLinkedToDoctorAsync(doctorProfileId, request.LocationId, cancellationToken))
             {
                 return Fail<AvailabilityResponse>("يجب ربط الفرع بالطبيب قبل إضافة مواعيد فيه");
             }
 
-            if (await repo.HasAvailabilityConflictAsync(doctorProfileId, request.Date, request.StartTime, request.EndTime, excludeId))
+            if (await repo.HasAvailabilityConflictAsync(doctorProfileId, request.Date, request.StartTime, request.EndTime, excludeId, cancellationToken))
             {
                 return Fail<AvailabilityResponse>("موعد الإتاحة يتعارض مع موعد آخر للطبيب");
             }

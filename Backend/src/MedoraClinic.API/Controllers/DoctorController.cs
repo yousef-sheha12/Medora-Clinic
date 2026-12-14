@@ -1,7 +1,7 @@
 ﻿using MedoraClinic.API.Extensions;
+using MedoraClinic.Application.Common;
 using MedoraClinic.Application.DTOs.Doctor;
 using MedoraClinic.Application.Interfaces.IServices;
-using MedoraClinic.Application.Services;
 using MedoraClinic.Domain.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -27,98 +27,116 @@ namespace MedoraClinic.API.Controllers
             this.availabilityService = availabilityService;
             this.appointmentService = appointmentService;
         }
+
         private bool TryGetUserId(out int userId)
         {
             var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
             return int.TryParse(userIdValue, out userId);
         }
 
-        [HttpGet("me")]
-        public async Task<IActionResult> GetMyProfile()
-        {
-            if (!TryGetUserId(out var userId)) return Unauthorized();
+        private IActionResult UnauthorizedResponse() =>
+            this.ToActionResult(ApiResponse<object>.Failure(
+                "يجب تسجيل الدخول اولا.",
+                statusCode: StatusCodes.Status401Unauthorized));
 
-            var response = await profileService.GetMyProfileAsync(userId);
+
+        [HttpGet("me")]
+        public async Task<IActionResult> GetMyProfile(CancellationToken cancellationToken)
+        {
+            if (!TryGetUserId(out var userId)) return UnauthorizedResponse();
+
+            var response = await profileService.GetMyProfileAsync(userId, cancellationToken);
 
             return this.ToActionResult(response);
         }
 
         [HttpPut("me")]
-        public async Task<IActionResult> UpdateMyProfile([FromBody] UpdateDoctorProfileRequest request)
+        public async Task<IActionResult> UpdateMyProfile(
+            [FromBody] UpdateDoctorProfileRequest request,
+            CancellationToken cancellationToken)
         {
-            if (!TryGetUserId(out var userId)) return Unauthorized();
+            if (!TryGetUserId(out var userId)) return UnauthorizedResponse();
 
-            var response = await profileService.UpdateMyProfileAsync(userId, request);
+            var response = await profileService.UpdateMyProfileAsync(userId, request, cancellationToken);
 
             return this.ToActionResult(response);
         }
-        [HttpGet("locations")]
-        public async Task<IActionResult> GetMyLocations()
-        {
-            if (!TryGetUserId(out var userId)) return Unauthorized();
 
-            var response = await profileService.GetMyLocationsAsync(userId);
+        [HttpGet("locations")]
+        public async Task<IActionResult> GetMyLocations(CancellationToken cancellationToken)
+        {
+            if (!TryGetUserId(out var userId)) return UnauthorizedResponse();
+
+            var response = await profileService.GetMyLocationsAsync(userId, cancellationToken);
 
             return this.ToActionResult(response);
         }
 
         [HttpPost("locations/{locationId:int}")]
-        public async Task<IActionResult> AddLocation(int locationId)
+        public async Task<IActionResult> AddLocation(int locationId, CancellationToken cancellationToken)
         {
-            if (!TryGetUserId(out var userId)) return Unauthorized();
+            if (!TryGetUserId(out var userId)) return UnauthorizedResponse();
 
-            var response = await profileService.AddLocationAsync(userId, locationId);
+            var response = await profileService.AddLocationAsync(userId, locationId, cancellationToken);
 
             return this.ToActionResult(response);
         }
 
         [HttpDelete("locations/{locationId:int}")]
-        public async Task<IActionResult> RemoveLocation(int locationId)
+        public async Task<IActionResult> RemoveLocation(int locationId, CancellationToken cancellationToken)
         {
-            if (!TryGetUserId(out var userId)) return Unauthorized();
+            if (!TryGetUserId(out var userId)) return UnauthorizedResponse();
 
-            var response = await profileService.RemoveLocationAsync(userId, locationId);
+            var response = await profileService.RemoveLocationAsync(userId, locationId, cancellationToken);
 
             return this.ToActionResult(response);
         }
 
 
         [HttpGet("availability")]
-        public async Task<IActionResult> GetAvailability([FromQuery] DateTime? from, [FromQuery] DateTime? to)
+        public async Task<IActionResult> GetAvailability(
+            [FromQuery] DateTime? from,
+            [FromQuery] DateTime? to,
+            CancellationToken cancellationToken)
         {
-            if (!TryGetUserId(out var userId)) return Unauthorized();
+            if (!TryGetUserId(out var userId)) return UnauthorizedResponse();
 
-            var response = await availabilityService.GetMineAsync(userId, from, to);
+            var response = await availabilityService.GetMineAsync(userId, from, to, cancellationToken);
 
             return this.ToActionResult(response);
         }
 
         [HttpPost("availability")]
-        public async Task<IActionResult> CreateAvailability([FromBody] CreateAvailabilityRequest request)
+        public async Task<IActionResult> CreateAvailability(
+            [FromBody] CreateAvailabilityRequest request,
+            CancellationToken cancellationToken)
         {
-            if (!TryGetUserId(out var userId)) return Unauthorized();
+            if (!TryGetUserId(out var userId)) return UnauthorizedResponse();
 
-            var response = await availabilityService.CreateAsync(userId, request);
+            var response = await availabilityService.CreateAsync(userId, request, cancellationToken);
 
             return this.ToActionResult(response);
         }
 
         [HttpPut("availability/{availabilityId:int}")]
-        public async Task<IActionResult> UpdateAvailability(int availabilityId, [FromBody] CreateAvailabilityRequest request)
+        public async Task<IActionResult> UpdateAvailability(
+            int availabilityId,
+            [FromBody] CreateAvailabilityRequest request,
+            CancellationToken cancellationToken)
         {
-            if (!TryGetUserId(out var userId)) return Unauthorized();
+            if (!TryGetUserId(out var userId)) return UnauthorizedResponse();
 
-            var response = await availabilityService.UpdateAsync(userId, availabilityId, request);
+            var response = await availabilityService.UpdateAsync(userId, availabilityId, request, cancellationToken);
 
             return this.ToActionResult(response);
         }
 
         [HttpDelete("availability/{availabilityId:int}")]
-        public async Task<IActionResult> DeleteAvailability(int availabilityId)
+        public async Task<IActionResult> DeleteAvailability(int availabilityId, CancellationToken cancellationToken)
         {
-            if (!TryGetUserId(out var userId)) return Unauthorized();
+            if (!TryGetUserId(out var userId)) return UnauthorizedResponse();
 
-            var response = await availabilityService.DeleteAsync(userId, availabilityId);
+            var response = await availabilityService.DeleteAsync(userId, availabilityId, cancellationToken);
 
             return this.ToActionResult(response);
         }
@@ -126,55 +144,64 @@ namespace MedoraClinic.API.Controllers
 
         [HttpGet("appointments")]
         public async Task<IActionResult> GetSchedule(
-        [FromQuery] DateTime? from,
-        [FromQuery] DateTime? to,
-        [FromQuery] AppointmentStatus? status)
+            [FromQuery] DateTime? from,
+            [FromQuery] DateTime? to,
+            [FromQuery] AppointmentStatus? status,
+            CancellationToken cancellationToken)
         {
-            if (!TryGetUserId(out var userId)) return Unauthorized();
+            if (!TryGetUserId(out var userId)) return UnauthorizedResponse();
 
-            var response = await appointmentService.GetScheduleAsync(userId, from, to, status);
+            var response = await appointmentService.GetScheduleAsync(userId, from, to, status, cancellationToken);
 
             return this.ToActionResult(response);
         }
+
         [HttpGet("appointments/calendar")]
         public async Task<IActionResult> GetCalendar(
-        [FromQuery] DateTime? from,
-        [FromQuery] DateTime? to,
-        [FromQuery] AppointmentStatus? status)
+            [FromQuery] DateTime? from,
+            [FromQuery] DateTime? to,
+            [FromQuery] AppointmentStatus? status,
+            CancellationToken cancellationToken)
         {
-            if (!TryGetUserId(out var userId)) return Unauthorized();
+            if (!TryGetUserId(out var userId)) return UnauthorizedResponse();
 
-            var response = await appointmentService.GetCalendarAsync(userId,from,to,status);
+            var response = await appointmentService.GetCalendarAsync(userId, from, to, status, cancellationToken);
 
             return this.ToActionResult(response);
         }
 
         [HttpPost("appointments/{appointmentId:int}/accept")]
-        public async Task<IActionResult> AcceptAppointment(int appointmentId)
+        public async Task<IActionResult> AcceptAppointment(int appointmentId, CancellationToken cancellationToken)
         {
-            if (!TryGetUserId(out var userId)) return Unauthorized();
+            if (!TryGetUserId(out var userId)) return UnauthorizedResponse();
 
-            var response = await appointmentService.AcceptAsync(userId, appointmentId);
+            var response = await appointmentService.AcceptAsync(userId, appointmentId, cancellationToken);
 
             return this.ToActionResult(response);
         }
 
         [HttpPost("appointments/{appointmentId:int}/complete")]
-        public async Task<IActionResult> CompleteAppointment(int appointmentId, [FromBody] CompleteAppointmentRequest request)
+        public async Task<IActionResult> CompleteAppointment(
+            int appointmentId,
+            [FromBody] CompleteAppointmentRequest request,
+            CancellationToken cancellationToken)
         {
-            if (!TryGetUserId(out var userId)) return Unauthorized();
+            if (!TryGetUserId(out var userId)) return UnauthorizedResponse();
 
-            var response = await appointmentService.CompleteAsync(userId, appointmentId, request.Notes);
+            var response = await appointmentService.CompleteAsync(userId, appointmentId, request.Notes, cancellationToken);
 
             return this.ToActionResult(response);
         }
 
         [HttpPost("appointments/{appointmentId:int}/cancel")]
-        public async Task<IActionResult> CancelAppointment(int appointmentId, [FromBody] CancelAppointmentRequest request)
+        public async Task<IActionResult> CancelAppointment(
+            int appointmentId,
+            [FromBody] CancelAppointmentRequest request,
+            CancellationToken cancellationToken)
         {
-            if (!TryGetUserId(out var userId)) return Unauthorized();
+            if (!TryGetUserId(out var userId)) return UnauthorizedResponse();
 
-            var response = await appointmentService.CancelAsync(userId, appointmentId, request.Notes);
+            var response = await appointmentService.CancelAsync(userId, appointmentId, request.Notes, cancellationToken);
 
             return this.ToActionResult(response);
         }

@@ -38,6 +38,18 @@ public sealed class AuthRepository : IAuthRepository
                     && code.ExpiresAt > DateTime.UtcNow,
                 cancellationToken);
 
+    public async Task InvalidateVerificationCodesAsync(int userId, VerificationType type, CancellationToken cancellationToken = default)
+    {
+        var codes = await context.VerificationCodes
+            .Where(code => code.UserId == userId
+                && code.Type == type
+                && code.UsedAt == null)
+            .ToListAsync(cancellationToken);
+
+        foreach (var code in codes)
+            code.UsedAt = DateTime.UtcNow;
+    }
+
 
     public Task<RefreshToken?> GetRefreshTokenAsync(string tokenHash, CancellationToken cancellationToken = default) =>
         context.RefreshTokens
@@ -46,6 +58,14 @@ public sealed class AuthRepository : IAuthRepository
                 token => token.TokenHash == tokenHash
                     && token.RevokedAt == null
                     && token.ExpiresAt > DateTime.UtcNow,
+                cancellationToken);
+
+
+    public Task<RefreshToken?> GetRefreshTokenIncludingRevokedAsync(string tokenHash, CancellationToken cancellationToken = default) =>
+        context.RefreshTokens
+            .Include(token => token.User)
+            .SingleOrDefaultAsync(
+                token => token.TokenHash == tokenHash,
                 cancellationToken);
 
 
@@ -59,6 +79,10 @@ public sealed class AuthRepository : IAuthRepository
 
     public async Task AddRefreshTokenAsync(RefreshToken token, CancellationToken cancellationToken = default) =>
         await context.RefreshTokens.AddAsync(token, cancellationToken);
+
+
+    public async Task AddLoginHistoryAsync(LoginHistory history, CancellationToken cancellationToken = default) =>
+        await context.LoginHistories.AddAsync(history, cancellationToken);
 
 
     public async Task RevokeActiveRefreshTokensAsync(int userId, DateTime revokedAt, CancellationToken cancellationToken = default)

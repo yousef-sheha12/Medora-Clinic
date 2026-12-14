@@ -27,7 +27,7 @@ public sealed class AuthService : IAuthService
         _tokenService = tokenService;
     }
 
-    public async Task<ApiResponse<object>> RegisterPatientAsync(RegisterPatientDto dto,CancellationToken cancellationToken = default)
+    public async Task<ApiResponse<object>> RegisterPatientAsync(RegisterPatientDto dto, CancellationToken cancellationToken = default)
     {
         if (!IsValidPassword(dto.Password))
             return Failure("كلمة المرور يجب أن تكون 10 أحرف على الأقل وبها حرف كبير وصغير ورقم.");
@@ -37,7 +37,11 @@ public sealed class AuthService : IAuthService
 
         var email = NormalizeEmail(dto.Email);
         if (await _repository.EmailExistsAsync(email, cancellationToken))
-            return Failure("البريد الإلكتروني مستخدم بالفعل.", 409);
+        {
+            return ApiResponse<object>.Success(
+                message: "تم التسجيل. راجع بريدك لتأكيد الحساب.",
+                statusCode: 202);
+        }
 
         var user = new User
         {
@@ -61,7 +65,7 @@ public sealed class AuthService : IAuthService
         return await CreateUserAndSendVerificationAsync(user, cancellationToken);
     }
 
-    public async Task<ApiResponse<object>> RegisterDoctorAsync(RegisterDoctorDto dto,CancellationToken cancellationToken = default)
+    public async Task<ApiResponse<object>> RegisterDoctorAsync(RegisterDoctorDto dto, CancellationToken cancellationToken = default)
     {
         if (!IsValidPassword(dto.Password))
             return Failure("كلمة المرور يجب أن تكون 10 أحرف على الأقل وبها حرف كبير وصغير ورقم.");
@@ -76,7 +80,11 @@ public sealed class AuthService : IAuthService
 
         var email = NormalizeEmail(dto.Email);
         if (await _repository.EmailExistsAsync(email, cancellationToken))
-            return Failure("البريد الإلكتروني مستخدم بالفعل.", 409);
+        {
+            return ApiResponse<object>.Success(
+                message: "تم التسجيل. راجع بريدك لتأكيد الحساب.",
+                statusCode: 202);
+        }
 
         var user = new User
         {
@@ -101,7 +109,7 @@ public sealed class AuthService : IAuthService
         return await CreateUserAndSendVerificationAsync(user, cancellationToken);
     }
 
-    public async Task<ApiResponse<object>> VerifyEmailAsync(VerifyEmailRequest request,CancellationToken cancellationToken = default)
+    public async Task<ApiResponse<object>> VerifyEmailAsync(VerifyEmailRequest request, CancellationToken cancellationToken = default)
     {
         var code = await _repository.GetVerificationCodeAsync(
             _tokenService.HashToken(request.Token),
@@ -118,7 +126,43 @@ public sealed class AuthService : IAuthService
         return ApiResponse<object>.Success(message: "تم تأكيد البريد الإلكتروني.");
     }
 
-    public async Task<ApiResponse<TokenResponse>> LoginAsync(LoginRequest request,CancellationToken cancellationToken = default)
+    public async Task<ApiResponse<object>> ResendVerificationAsync(ResendVerificationRequest request, CancellationToken cancellationToken = default)
+    {
+        var user = await _repository.GetUserByEmailAsync(
+            NormalizeEmail(request.Email),
+            cancellationToken);
+
+        if (user is null || user.IsBlocked || user.IsEmailVerified)
+            return ApiResponse<object>.Success(message: "لو البريد مسجل وغير مؤكد، هتوصلك رسالة تأكيد.", statusCode: 202);
+
+        var rawToken = CreateRandomToken();
+
+        await _repository.InvalidateVerificationCodesAsync(
+            user.Id,
+            VerificationType.EmailVerification,
+            cancellationToken);
+
+        await _repository.AddVerificationCodeAsync(
+            new VerificationCode
+            {
+                UserId = user.Id,
+                Type = VerificationType.EmailVerification,
+                TokenHash = _tokenService.HashToken(rawToken),
+                ExpiresAt = DateTime.UtcNow.AddHours(24)
+            },
+            cancellationToken);
+        await _repository.SaveChangesAsync(cancellationToken);
+
+        await _emailService.SendEmailVerificationAsync(user.Email, rawToken);
+
+        return ApiResponse<object>.Success(message: "لو البريد مسجل وغير مؤكد، هتوصلك رسالة تأكيد.", statusCode: 202);
+    }
+
+    public async Task<ApiResponse<TokenResponse>> LoginAsync(
+        LoginRequest request,
+        string? ipAddress = null,
+        string? userAgent = null,
+        CancellationToken cancellationToken = default)
     {
         var user = await _repository.GetUserByEmailAsync(
             NormalizeEmail(request.Email),
@@ -128,6 +172,8 @@ public sealed class AuthService : IAuthService
             || user.IsBlocked
             || !_passwordHasher.Verify(user, user.PasswordHash, request.Password))
         {
+            await RecordLoginAttemptAsync(user?.Id, ipAddress, userAgent, succeeded: false, cancellationToken);
+
             return ApiResponse<TokenResponse>.Failure(
                 "بيانات تسجيل الدخول غير صحيحة.",
                 statusCode: 401);
@@ -135,6 +181,8 @@ public sealed class AuthService : IAuthService
 
         if (!user.IsEmailVerified)
         {
+            await RecordLoginAttemptAsync(user.Id, ipAddress, userAgent, succeeded: false, cancellationToken);
+
             return ApiResponse<TokenResponse>.Failure(
                 "أكد بريدك الإلكتروني قبل تسجيل الدخول.",
                 statusCode: 403);
@@ -144,18 +192,78 @@ public sealed class AuthService : IAuthService
         await _repository.AddRefreshTokenAsync(
             _tokenService.CreateRefreshToken(user.Id, tokens.RefreshToken),
             cancellationToken);
+
+        await _repository.AddLoginHistoryAsync(
+            CreateLoginHistory(user.Id, ipAddress, userAgent, succeeded: true),
+            cancellationToken);
+
         await _repository.SaveChangesAsync(cancellationToken);
 
         return ApiResponse<TokenResponse>.Success(tokens, "تم تسجيل الدخول بنجاح.");
     }
 
-    public async Task<ApiResponse<TokenResponse>> RefreshAsync(RefreshTokenRequest request,CancellationToken cancellationToken = default)
+    private async Task RecordLoginAttemptAsync(
+        int? userId,
+        string? ipAddress,
+        string? userAgent,
+        bool succeeded,
+        CancellationToken cancellationToken)
     {
-        var storedToken = await _repository.GetRefreshTokenAsync(
-            _tokenService.HashToken(request.RefreshToken),
+        await _repository.AddLoginHistoryAsync(
+            CreateLoginHistory(userId, ipAddress, userAgent, succeeded),
             cancellationToken);
+        await _repository.SaveChangesAsync(cancellationToken);
+    }
 
-        if (storedToken?.User is null
+    private static LoginHistory CreateLoginHistory(
+        int? userId,
+        string? ipAddress,
+        string? userAgent,
+        bool succeeded) =>
+        new()
+        {
+            UserId = userId,
+            IpAddress = Truncate(ipAddress, 45),
+            UserAgent = Truncate(userAgent, 512),
+            LoggedInAt = DateTime.UtcNow,
+            Succeeded = succeeded
+        };
+
+    private static string Truncate(string? value, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+        return value.Length <= maxLength ? value : value[..maxLength];
+    }
+
+    public async Task<ApiResponse<TokenResponse>> RefreshAsync(RefreshTokenRequest request, CancellationToken cancellationToken = default)
+    {
+        var tokenHash = _tokenService.HashToken(request.RefreshToken);
+
+        var storedToken = await _repository.GetRefreshTokenAsync(tokenHash, cancellationToken);
+
+        if (storedToken is null)
+        {
+            var reused = await _repository.GetRefreshTokenIncludingRevokedAsync(tokenHash, cancellationToken);
+
+            if (reused is not null && reused.RevokedAt is not null)
+            {
+                await _repository.RevokeActiveRefreshTokensAsync(
+                    reused.UserId,
+                    DateTime.UtcNow,
+                    cancellationToken);
+                await _repository.SaveChangesAsync(cancellationToken);
+
+                return ApiResponse<TokenResponse>.Failure(
+                    "تم اكتشاف استخدام غير مصرح به لجلستك، تم تسجيل الخروج من كل الأجهزة.",
+                    statusCode: 401);
+            }
+
+            return ApiResponse<TokenResponse>.Failure(
+                "Refresh token غير صالح أو منتهي الصلاحية.",
+                statusCode: 401);
+        }
+
+        if (storedToken.User is null
             || storedToken.User.IsBlocked
             || !storedToken.User.IsEmailVerified)
         {
@@ -175,7 +283,7 @@ public sealed class AuthService : IAuthService
         return ApiResponse<TokenResponse>.Success(tokens, "تم تجديد الجلسة.");
     }
 
-    public async Task<ApiResponse<object>> LogoutAsync(RefreshTokenRequest request,CancellationToken cancellationToken = default)
+    public async Task<ApiResponse<object>> LogoutAsync(RefreshTokenRequest request, CancellationToken cancellationToken = default)
     {
         var storedToken = await _repository.GetRefreshTokenAsync(
             _tokenService.HashToken(request.RefreshToken),
@@ -190,7 +298,7 @@ public sealed class AuthService : IAuthService
         return ApiResponse<object>.Success(message: "تم تسجيل الخروج.");
     }
 
-    public async Task<ApiResponse<object>> ForgotPasswordAsync(ForgotPasswordRequest request,CancellationToken cancellationToken = default)
+    public async Task<ApiResponse<object>> ForgotPasswordAsync(ForgotPasswordRequest request, CancellationToken cancellationToken = default)
     {
         var user = await _repository.GetUserByEmailAsync(
             NormalizeEmail(request.Email),
@@ -220,7 +328,7 @@ public sealed class AuthService : IAuthService
             message: "لو البريد مسجل، هتوصلك رسالة لاستعادة كلمة المرور.");
     }
 
-    public async Task<ApiResponse<object>> ResetPasswordAsync(ResetPasswordRequest request,CancellationToken cancellationToken = default)
+    public async Task<ApiResponse<object>> ResetPasswordAsync(ResetPasswordRequest request, CancellationToken cancellationToken = default)
     {
         if (!IsValidPassword(request.NewPassword))
             return Failure("كلمة المرور يجب أن تكون 10 أحرف على الأقل وبها حرف كبير وصغير ورقم.");
@@ -247,7 +355,7 @@ public sealed class AuthService : IAuthService
         return ApiResponse<object>.Success(message: "تم تغيير كلمة المرور.");
     }
 
-    private async Task<ApiResponse<object>> CreateUserAndSendVerificationAsync(User user,CancellationToken cancellationToken)
+    private async Task<ApiResponse<object>> CreateUserAndSendVerificationAsync(User user, CancellationToken cancellationToken)
     {
         var rawToken = CreateRandomToken();
 
@@ -289,5 +397,5 @@ public sealed class AuthService : IAuthService
             .TrimEnd('=')
             .Replace('+', '-')
             .Replace('/', '_');
-    
+
 }
